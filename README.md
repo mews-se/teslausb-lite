@@ -123,7 +123,9 @@ Keep Accessory Power on, which keeps the USB ports powered after you leave, but 
 falls asleep ten to fifteen minutes later; that is enough to look at the drive and upload a few
 clips. To hold the car awake through a long upload, set `KEEP_AWAKE_COMMAND=sentry-mode`: Sentry
 Mode goes on when there is something to upload and off again when it is done, or after
-`KEEP_AWAKE_MAX` seconds, and Keep Accessory Power is switched off at the same time.
+`KEEP_AWAKE_MAX` seconds, and Keep Accessory Power is switched off at the same time. With
+`KEEP_AWAKE_SSID` set to the wifi of your garage, Sentry is used there alone; on any other network
+the car gets Keep Accessory Power only, so a car parked outdoors at work does not start recording.
 
 ```bash
 sudo ./install.sh --ble
