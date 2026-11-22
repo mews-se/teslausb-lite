@@ -460,22 +460,33 @@ remote_reachable() {
   timeout 60 rclone lsf --max-depth 1 "${ARCHIVE_REMOTE%%:*}:" > /dev/null 2>&1
 }
 
-# the message says the pi is up and online; a dead token or a missing rclone
-# config would otherwise go unnoticed, so the first miss is logged and five
-# in a row send a message, once per visit
+# "connected" goes out when the pi reaches a network it has not reported
+# before, or has been without one for two minutes (the car was away), so a
+# wake-up in the garage sends nothing. a dead token or a missing rclone config
+# would otherwise go unnoticed, so the first miss of the remote is logged and
+# five in a row send a message, once per visit
 wait_until_home() {
-  local where connected=no misses=0
+  local where connected=no misses=0 off_since=
   while true; do
     if ! on_home_network; then
       connected=no
       misses=0
+      [ -n "$off_since" ] || off_since=$(uptime_s)
+      if [ $(($(uptime_s) - off_since)) -ge 120 ]; then
+        touch "$STATE/away"
+      fi
       sleep 5
       continue
     fi
+    off_since=
     if [ "$connected" = no ]; then
       where=$(network_name)
       log "home network up${where:+ ($where)}"
-      notify "connected${where:+ to $where}"
+      if [ ! -e "$STATE/network" ] || [ -e "$STATE/away" ] || [ "$where" != "$(cat "$STATE/network")" ]; then
+        notify "connected${where:+ to $where}"
+        echo "$where" > "$STATE/network"
+        rm -f "$STATE/away"
+      fi
       connected=yes
     fi
     if remote_reachable; then
