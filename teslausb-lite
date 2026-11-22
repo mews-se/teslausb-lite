@@ -335,9 +335,12 @@ snapshot_drop() {
     losetup -d "$(cat "$RUN/snap.loop")" 2> /dev/null || true
     rm -f "$RUN/snap.loop"
   fi
+  # udev is still looking at the device for a moment after the loop above
+  # lets go of it, and a snapshot left behind makes the next one fail
   if dmsetup info "$SNAP_DM" > /dev/null 2>&1; then
+    udevadm settle
     dmsetup suspend "$CAM_DM" 2> /dev/null || true
-    dmsetup remove "$SNAP_DM" || true
+    dmsetup remove --retry "$SNAP_DM" || log "could not remove the old snapshot, the next cycle tries again"
     dmsetup resume "$CAM_DM" 2> /dev/null || true
   fi
   if [ -s "$RUN/cow.loop" ]; then
