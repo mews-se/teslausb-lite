@@ -19,6 +19,7 @@ LOCKCHIME_DRIVE=lightshow
 ARCHIVE_TRACKMODE=no
 ARRIVAL_DELAY=15
 RESCAN_INTERVAL=900
+RETRY_DELAY=60
 MIN_FREE=20G
 COW_SIZE=8G
 KEEP_AWAKE=no
@@ -302,25 +303,28 @@ cam_detach() {
 # a point-in-time copy of the cam drive as the car sees it right now; the car
 # keeps writing to the origin and the old blocks go to the cow file
 snapshot_take() {
-  local base cow start part
-  base=$(cat "$RUN/cam.loop") || return 1
+  local base cow start part out
+  base=$(cat "$RUN/cam.loop") || { log "snapshot: the cam drive is not attached"; return 1; }
   rm -f "$STATE/cow"
   truncate -s "$COW_SIZE" "$STATE/cow"
-  cow=$(losetup -f --show "$STATE/cow") || return 1
+  cow=$(losetup -f --show "$STATE/cow" 2>&1) || { log "snapshot: losetup cow: $cow"; return 1; }
   echo "$cow" > "$RUN/cow.loop"
   sync
-  dmsetup suspend "$CAM_DM" || return 1
-  if ! dmsetup create "$SNAP_DM" --table "0 $(blockdev --getsz "$base") snapshot $base $cow N 8"; then
+  out=$(dmsetup suspend "$CAM_DM" 2>&1) || { log "snapshot: dmsetup suspend: $out"; return 1; }
+  if ! out=$(dmsetup create "$SNAP_DM" --table "0 $(blockdev --getsz "$base") snapshot $base $cow N 8" 2>&1); then
     dmsetup resume "$CAM_DM"
+    log "snapshot: dmsetup create: $out"
     return 1
   fi
   dmsetup resume "$CAM_DM"
-  start=$(partx -g -o START -n 1 "/dev/mapper/$SNAP_DM" | tr -d ' ')
-  [ -n "$start" ] || return 1
-  part=$(losetup -f --show -o $((start * 512)) "/dev/mapper/$SNAP_DM") || return 1
+  start=$(partx -g -o START -n 1 "/dev/mapper/$SNAP_DM" 2>&1 | tr -d ' ')
+  case $start in
+    '' | *[!0-9]*) log "snapshot: no partition on the snapshot: $start"; return 1 ;;
+  esac
+  part=$(losetup -f --show -o $((start * 512)) "/dev/mapper/$SNAP_DM" 2>&1) || { log "snapshot: losetup partition: $part"; return 1; }
   echo "$part" > "$RUN/snap.loop"
   fsck_part "$part" snapshot
-  mount -t exfat -o ro "$part" "$SNAP_MNT"
+  out=$(mount -t exfat -o ro "$part" "$SNAP_MNT" 2>&1) || { log "snapshot: mount: $out"; return 1; }
 }
 
 snapshot_drop() {
@@ -758,7 +762,7 @@ boot() {
 }
 
 cmd_run() {
-  local io last_io=none quiet
+  local io last_io=none quiet pause
   boot
   while true; do
     wait_until_home
@@ -771,12 +775,14 @@ cmd_run() {
     fi
     while true; do
       quiet=yes
+      pause=$RESCAN_INTERVAL
       io=$(gadget_written)
       if [ "$io" != "$last_io" ]; then
         if archive_cycle; then
           last_io=$io
         else
           quiet=no
+          pause=$RETRY_DELAY
         fi
       fi
       content_cycle || quiet=no
@@ -785,7 +791,7 @@ cmd_run() {
       else
         keep_awake_on
       fi
-      sleep_while_home "$RESCAN_INTERVAL" || break
+      sleep_while_home "$pause" || break
     done
     log "left home"
     keep_awake_off
