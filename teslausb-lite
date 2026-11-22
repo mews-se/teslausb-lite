@@ -532,31 +532,50 @@ ble() {
   return "$rc"
 }
 
-# repeated every five minutes at most, in case the car switched it off, and
-# not at all once KEEP_AWAKE_MAX has passed since arriving home
-keep_awake_on() {
+# the car keeps its usb ports powered after you leave only until it falls
+# asleep, ten to fifteen minutes later, so keep-accessory-power is the bridge
+# from getting home to the first look at the drive, and KEEP_AWAKE_COMMAND is
+# what holds the car through an upload (sentry-mode with a driver key; with
+# charging_manager it is the same keep-accessory-power). whatever is on is
+# listed in $STATE/awake and switched off again by keep_awake_off; a hold is
+# repeated every five minutes at most, in case the car dropped it, and nothing
+# is switched on once KEEP_AWAKE_MAX has passed since getting home
+awake_holds() {
+  grep -qx "$1" "$STATE/awake" 2> /dev/null
+}
+
+keep_awake_on() { # keep_awake_on <command>
+  local cmd=$1 held=no
   [ "$KEEP_AWAKE" = yes ] || return 0
   [ "$(uptime_s)" -lt "$AWAKE_UNTIL" ] || return 0
-  if [ -e "$STATE/awake" ] && [ -s "$RUN/awake.at" ] &&
-    [ $(($(uptime_s) - $(cat "$RUN/awake.at"))) -lt 300 ]; then
-    return 0
+  if awake_holds "$cmd" && [ -s "$RUN/awake.at" ]; then
+    held=yes
+    [ $(($(uptime_s) - $(cat "$RUN/awake.at"))) -ge 300 ] || return 0
   fi
-  if ble "$KEEP_AWAKE_COMMAND" on || { ble wake && ble "$KEEP_AWAKE_COMMAND" on; }; then
-    [ -e "$STATE/awake" ] || log "keeping the car awake ($KEEP_AWAKE_COMMAND on)"
-    touch "$STATE/awake"
+  if ble "$cmd" on || { ble wake && ble "$cmd" on; }; then
+    [ "$held" = yes ] || log "keeping the car awake ($cmd on)"
+    awake_holds "$cmd" || echo "$cmd" >> "$STATE/awake"
     uptime_s > "$RUN/awake.at"
   else
-    log "could not keep the car awake"
+    log "could not keep the car awake ($cmd)"
   fi
 }
 
 keep_awake_off() {
+  local cmd left=()
   [ -e "$STATE/awake" ] || return 0
-  if ble "$KEEP_AWAKE_COMMAND" off; then
-    rm -f "$STATE/awake" "$RUN/awake.at"
-    log "the car may sleep again ($KEEP_AWAKE_COMMAND off)"
+  while read -r cmd; do
+    if ble "$cmd" off; then
+      log "the car may sleep again ($cmd off)"
+    else
+      log "could not switch $cmd off, retrying later"
+      left+=("$cmd")
+    fi
+  done < "$STATE/awake"
+  if [ ${#left[@]} -gt 0 ]; then
+    printf '%s\n' "${left[@]}" > "$STATE/awake"
   else
-    log "could not switch $KEEP_AWAKE_COMMAND off, retrying later"
+    rm -f "$STATE/awake" "$RUN/awake.at"
   fi
 }
 
@@ -607,7 +626,7 @@ archive_cycle() {
     if [ "$summary" != "$NOTIFIED" ]; then
       notify "uploading $summary"
     fi
-    keep_awake_on
+    keep_awake_on "$KEEP_AWAKE_COMMAND"
   fi
   started=$(uptime_s)
   while read -r key; do
@@ -768,7 +787,7 @@ cmd_run() {
     wait_until_home
     NOTIFIED=
     AWAKE_UNTIL=$(($(uptime_s) + KEEP_AWAKE_MAX))
-    keep_awake_on
+    keep_awake_on keep-accessory-power
     if ! sleep_while_home "$ARRIVAL_DELAY"; then
       keep_awake_off
       continue
@@ -789,7 +808,7 @@ cmd_run() {
       if [ "$quiet" = yes ] || [ "$(uptime_s)" -ge "$AWAKE_UNTIL" ]; then
         keep_awake_off
       else
-        keep_awake_on
+        keep_awake_on keep-accessory-power
       fi
       sleep_while_home "$pause" || break
     done
@@ -816,7 +835,7 @@ cmd_status() {
     printf '  %-10s %s %s\n' "$d" "$(du -h --apparent-size "$(img "$d")" 2> /dev/null | cut -f1)" "$note"
   done
   echo "uploaded: $(wc -l 2> /dev/null < "$LEDGER" || echo 0) item(s) on the car are in the archive"
-  echo "awake:    $([ -e "$STATE/awake" ] && echo "keeping the car awake" || echo no)"
+  echo "awake:    $([ -s "$STATE/awake" ] && tr '\n' ' ' < "$STATE/awake" || echo no)"
   echo
   tail -n 15 "$LOG" 2> /dev/null || true
 }
@@ -855,11 +874,15 @@ cmd_ble_pair() {
   tesla-control -ble -vin "$TESLA_VIN" add-key-request "$STATE/ble/public.pem" "$role" cloud_key
 }
 
+# every command the service will use, the bridge first
 cmd_ble_test() {
+  local cmd
   [ -n "$TESLA_VIN" ] || die "TESLA_VIN is not set in $CONF"
-  ble "$KEEP_AWAKE_COMMAND" on
-  sleep 5
-  ble "$KEEP_AWAKE_COMMAND" off
+  for cmd in $(printf '%s\n' keep-accessory-power "$KEEP_AWAKE_COMMAND" | sort -u); do
+    ble "$cmd" on
+    sleep 5
+    ble "$cmd" off
+  done
   echo ok
 }
 
@@ -872,7 +895,7 @@ usage: $0 <command>
   rescan           look for new clips and content now instead of at the next interval
   ble-keygen       create the key used to keep the car awake over bluetooth
   ble-pair [role]  enroll the key in the car (default role charging_manager)
-  ble-test         switch $KEEP_AWAKE_COMMAND on and off once
+  ble-test         switch the keep-awake commands on and off once
 EOF
 }
 

@@ -118,9 +118,12 @@ the arrival message comes more than once a day.
 
 Since 2024.32 the car cuts USB power soon after you leave it, often before a few gigabytes are
 uploaded. With `KEEP_AWAKE=yes` the Pi talks to the car over Bluetooth with Tesla's
-[tesla-control](https://github.com/teslamotors/vehicle-command): it switches Keep Accessory Power
-on when it gets home and off again when everything is uploaded, or after `KEEP_AWAKE_MAX` seconds.
-`KEEP_AWAKE_COMMAND=sentry-mode` uses Sentry Mode instead, and switches Sentry off afterwards.
+[tesla-control](https://github.com/teslamotors/vehicle-command). When it gets home it switches
+Keep Accessory Power on, which keeps the USB ports powered after you leave, but only until the car
+falls asleep ten to fifteen minutes later; that is enough to look at the drive and upload a few
+clips. To hold the car awake through a long upload, set `KEEP_AWAKE_COMMAND=sentry-mode`: Sentry
+Mode goes on when there is something to upload and off again when it is done, or after
+`KEEP_AWAKE_MAX` seconds, and Keep Accessory Power is switched off at the same time.
 
 ```bash
 sudo ./install.sh --ble
@@ -131,9 +134,11 @@ sudo teslausb-lite ble-test
 ```
 
 The key stays on the Pi in the car, so pair it with the narrowest role that works. `ble-pair` asks
-for `charging_manager`, which is enough for Keep Accessory Power; if `ble-test` is refused on your
-car, remove the key in the car and pair again with `sudo teslausb-lite ble-pair driver`. A driver
-key unlocks and drives the car, so if the Pi goes missing, remove its key under Controls > Locks.
+for `charging_manager`, which is enough for Keep Accessory Power. Sentry Mode is refused with that
+role (`INSUFFICIENT_PRIVILEGES`), so for `sentry-mode` remove the key in the car and pair again
+with `sudo teslausb-lite ble-pair driver`. A driver key unlocks and drives the car, so if the Pi
+goes missing, remove its key under Controls > Locks; with PIN to Drive on, a key alone does not
+drive the car. `ble-test` switches every command the Pi will use on and off once.
 
 If `ble-pair` says the vehicle is already connected to the maximum number of BLE devices, the car
 has no free Bluetooth connection for the Pi: a phone or a watch nearby holds it. Removing the
