@@ -510,9 +510,22 @@ unblock_bluetooth() {
   done
 }
 
+# the first try often fails while bluetoothd hands the adapter over ("can't up
+# device: interrupted system call") or while a phone still holds the car's
+# bluetooth slots, so try a few times and log the car's last answer
 ble() {
+  local out rc=0 i
   unblock_bluetooth
-  timeout 90 tesla-control -ble -vin "$TESLA_VIN" -key-file "$BLE_KEY" "$@"
+  for i in 1 2 3; do
+    out=$(timeout 90 tesla-control -ble -vin "$TESLA_VIN" -key-file "$BLE_KEY" "$@" 2>&1) && {
+      [ -z "$out" ] || echo "$out"
+      return 0
+    }
+    rc=$?
+    [ "$i" = 3 ] || sleep 5
+  done
+  log "tesla-control $*: $(echo "$out" | tail -n 1)"
+  return "$rc"
 }
 
 # repeated every five minutes at most, in case the car switched it off, and
@@ -524,8 +537,7 @@ keep_awake_on() {
     [ $(($(uptime_s) - $(cat "$RUN/awake.at"))) -lt 300 ]; then
     return 0
   fi
-  if ble "$KEEP_AWAKE_COMMAND" on > /dev/null 2>&1 ||
-    { ble wake > /dev/null 2>&1 && ble "$KEEP_AWAKE_COMMAND" on > /dev/null 2>&1; }; then
+  if ble "$KEEP_AWAKE_COMMAND" on || { ble wake && ble "$KEEP_AWAKE_COMMAND" on; }; then
     [ -e "$STATE/awake" ] || log "keeping the car awake ($KEEP_AWAKE_COMMAND on)"
     touch "$STATE/awake"
     uptime_s > "$RUN/awake.at"
@@ -536,7 +548,7 @@ keep_awake_on() {
 
 keep_awake_off() {
   [ -e "$STATE/awake" ] || return 0
-  if ble "$KEEP_AWAKE_COMMAND" off > /dev/null 2>&1; then
+  if ble "$KEEP_AWAKE_COMMAND" off; then
     rm -f "$STATE/awake" "$RUN/awake.at"
     log "the car may sleep again ($KEEP_AWAKE_COMMAND off)"
   else
