@@ -99,7 +99,8 @@ with `sudo teslausb-lite rescan`.
 3. It takes a snapshot, checks it and mounts it read-only. Every event that has not been uploaded
    with the same file count and size goes up, first into `.partial/` and then moved into place, so
    the archive only holds complete events. An event that grew after its upload gets the new files.
-4. While home it looks again every `RESCAN_INTERVAL` seconds if the car has written anything.
+4. While home it looks again every `RESCAN_INTERVAL` seconds if the car has written anything. A
+   snapshot or upload that failed is tried again after `RETRY_DELAY` seconds instead.
 
 State lives in `/var/lib/teslausb-lite`: the images, `uploaded` (what is in the archive) and `log`.
 
