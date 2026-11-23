@@ -142,7 +142,9 @@ for `charging_manager`, which is enough for Keep Accessory Power. Sentry Mode is
 role (`INSUFFICIENT_PRIVILEGES`), so for `sentry-mode` remove the key in the car and pair again
 with `sudo teslausb-lite ble-pair driver`. A driver key unlocks and drives the car, so if the Pi
 goes missing, remove its key under Controls > Locks; with PIN to Drive on, a key alone does not
-drive the car. `ble-test` switches every command the Pi will use on and off once.
+drive the car. `ble-test` switches every command the Pi will use on and off once. Only one of the
+service, `ble-pair` and `ble-test` can use the Bluetooth adapter at a time, so the one that comes
+second waits for the other to finish.
 
 If `ble-pair` says the vehicle is already connected to the maximum number of BLE devices, the car
 has no free Bluetooth connection for the Pi: a phone or a watch nearby holds it. Removing the

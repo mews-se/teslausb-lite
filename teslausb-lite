@@ -532,6 +532,17 @@ unblock_bluetooth() {
   done
 }
 
+# the service, ble-pair and ble-test share the adapter, and whoever comes
+# second gets "hci0: can't down device: device or resource busy", so they
+# take turns
+ble_lock() {
+  mkdir -p "$RUN"
+  if ! flock -n "$RUN/ble.lock" true; then
+    log "waiting for another tesla-control to finish"
+  fi
+  flock -w 300 "$RUN/ble.lock" "$@"
+}
+
 # the first try often fails while bluetoothd hands the adapter over ("can't up
 # device: interrupted system call") or while a phone still holds the car's
 # bluetooth slots, so try a few times and log the car's last answer
@@ -539,7 +550,7 @@ ble() {
   local out rc=0 i
   unblock_bluetooth
   for i in 1 2 3; do
-    out=$(timeout 90 tesla-control -ble -vin "$TESLA_VIN" -key-file "$BLE_KEY" "$@" 2>&1) && {
+    out=$(ble_lock timeout 90 tesla-control -ble -vin "$TESLA_VIN" -key-file "$BLE_KEY" "$@" 2>&1) && {
       [ -z "$out" ] || echo "$out"
       return 0
     }
@@ -899,7 +910,7 @@ cmd_ble_pair() {
   [ -e "$STATE/ble/public.pem" ] || die "run '$0 ble-keygen' first"
   unblock_bluetooth
   echo "sit in the car with the key card ready and tap it on the console when the car asks"
-  tesla-control -ble -vin "$TESLA_VIN" add-key-request "$STATE/ble/public.pem" "$role" cloud_key
+  ble_lock tesla-control -ble -vin "$TESLA_VIN" add-key-request "$STATE/ble/public.pem" "$role" cloud_key
 }
 
 # every command the service will use, the bridge first
