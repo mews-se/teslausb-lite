@@ -293,7 +293,10 @@ cam_attach() {
 
 cam_detach() {
   if dmsetup info "$CAM_DM" > /dev/null 2>&1; then
-    dmsetup remove "$CAM_DM"
+    # the gadget lets go of the image a moment after it is torn down, so retry
+    # for a few seconds without the noise; a real failure still shows
+    udevadm settle
+    dmsetup remove --retry "$CAM_DM" 2> /dev/null || dmsetup remove "$CAM_DM"
   fi
   if [ -s "$RUN/cam.loop" ]; then
     losetup -d "$(cat "$RUN/cam.loop")" 2> /dev/null || true
