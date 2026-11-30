@@ -104,6 +104,10 @@ with `sudo teslausb-lite rescan`.
 
 State lives in `/var/lib/teslausb-lite`: the images, `uploaded` (what is in the archive) and `log`.
 
+Clips are uploaded unchanged, so the ones recorded while driving keep the telemetry the car writes
+into them (speed, steering, Autopilot state, position). [TeslaCam viewer](https://teslacam.martinstockzell.se/)
+plays an archived event with all cameras in sync and shows that telemetry as a dashboard.
+
 ## Notifications
 
 With `PUSHOVER_USER_KEY` and `PUSHOVER_APP_KEY` set, the Pi sends a Pushover message when it
