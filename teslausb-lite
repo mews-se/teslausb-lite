@@ -456,7 +456,7 @@ on_home_network() {
   if [ -n "$HOME_SSID" ] && [ "$(current_ssid)" != "$HOME_SSID" ]; then
     return 1
   fi
-  ip route show default | grep -q .
+  grep -q . <<< "$(ip route show default)"
 }
 
 remote_reachable() {
