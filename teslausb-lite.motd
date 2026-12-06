@@ -10,6 +10,7 @@ cat <<'TEXT'
   journalctl -fu teslausb-lite  follow the log
   sudo teslausb-lite ble-pair   enroll the bluetooth key, then ble-test
   config /etc/teslausb-lite.conf, state /var/lib/teslausb-lite
-  update: git pull --ff-only in the clone, sudo ./install.sh, sudo systemctl restart teslausb-lite
+  update, while parked:
+    cd ~/teslausb-lite && git pull --ff-only && sudo ./install.sh && sudo systemctl restart teslausb-lite
 
 TEXT
