@@ -545,9 +545,14 @@ ble_lock() {
 
 # the first try often fails while bluetoothd hands the adapter over ("can't up
 # device: interrupted system call") or while a phone still holds the car's
-# bluetooth slots, so try a few times and log the car's last answer
+# bluetooth slots, so try a few times and log the car's last answer (unless
+# called with -q)
 ble() {
-  local out rc=0 i
+  local out rc=0 i quiet=no
+  if [ "$1" = -q ]; then
+    quiet=yes
+    shift
+  fi
   unblock_bluetooth
   for i in 1 2 3; do
     out=$(ble_lock timeout 90 tesla-control -ble -vin "$TESLA_VIN" -key-file "$BLE_KEY" "$@" 2>&1) && {
@@ -557,7 +562,7 @@ ble() {
     rc=$?
     [ "$i" = 3 ] || sleep 5
   done
-  log "tesla-control $*: $(echo "$out" | tail -n 1)"
+  [ "$quiet" = yes ] || log "tesla-control $*: $(echo "$out" | tail -n 1)"
   return "$rc"
 }
 
@@ -573,19 +578,24 @@ awake_holds() {
   grep -qx "$1" "$STATE/awake" 2> /dev/null
 }
 
-keep_awake_on() { # keep_awake_on <command>
-  local cmd=$1 held=no
+keep_awake_on() { # keep_awake_on [-q] <command>, -q logs only success
+  local q=() cmd held=no
+  if [ "$1" = -q ]; then
+    q=(-q)
+    shift
+  fi
+  cmd=$1
   [ "$KEEP_AWAKE" = yes ] || return 0
   [ "$(uptime_s)" -lt "$AWAKE_UNTIL" ] || return 0
   if awake_holds "$cmd" && [ -s "$RUN/awake.at" ]; then
     held=yes
     [ $(($(uptime_s) - $(cat "$RUN/awake.at"))) -ge 300 ] || return 0
   fi
-  if ble "$cmd" on || { ble wake && ble "$cmd" on; }; then
+  if ble "${q[@]}" "$cmd" on || { ble "${q[@]}" wake && ble "${q[@]}" "$cmd" on; }; then
     [ "$held" = yes ] || log "keeping the car awake ($cmd on)"
     awake_holds "$cmd" || echo "$cmd" >> "$STATE/awake"
     uptime_s > "$RUN/awake.at"
-  else
+  elif [ ${#q[@]} = 0 ]; then
     log "could not keep the car awake ($cmd)"
   fi
 }
@@ -634,6 +644,24 @@ upload_item() {
   fi
 }
 
+# a phone or watch at the car can take all its bluetooth slots when we get
+# home and lets go only once its owner walks off, so the hold is tried again
+# every minute while an item uploads
+upload_held() { # upload_held <key>
+  local pid next
+  upload_item "$1" >> "$LOG" 2>&1 &
+  pid=$!
+  next=$(($(uptime_s) + 60))
+  while kill -0 "$pid" 2> /dev/null; do
+    if [ "$(uptime_s)" -ge "$next" ]; then
+      keep_awake_on -q "$(hold_command)"
+      next=$(($(uptime_s) + 60))
+    fi
+    sleep 5
+  done
+  wait "$pid"
+}
+
 # returns 0 when nothing is left to upload; a retry of the same items after a
 # failure sends no message until they are up
 archive_cycle() {
@@ -675,7 +703,7 @@ archive_cycle() {
       failed=$((failed + 1))
       break
     fi
-    if upload_item "$key" >> "$LOG" 2>&1; then
+    if upload_held "$key"; then
       UPLOADED[$key]=${pending[$key]}
       ledger_save
       ok=$((ok + 1))
