@@ -767,6 +767,9 @@ content_fetch() {
     if rclone sync "$CONTENT_REMOTE" "$STATE/content/$d" "${filters[@]}" "${RCLONE_FLAGS[@]}" >> "$LOG" 2>&1; then
       touch "$STATE/content/$d.fetched"
     else
+      # a sync that stopped halfway leaves old and new files mixed in the
+      # cache, which stays off the drive until a sync gets through
+      rm -f "$STATE/content/$d.fetched"
       log "content download failed for the $d drive"
     fi
   done
