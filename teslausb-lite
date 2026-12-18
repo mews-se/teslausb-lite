@@ -646,15 +646,21 @@ upload_item() {
 
 # a phone or watch at the car can take all its bluetooth slots when we get
 # home and lets go only once its owner walks off, so the hold is tried again
-# every minute while an item uploads
+# every minute while an item uploads. once KEEP_AWAKE_MAX has passed the holds
+# are switched off instead, without waiting for the item to finish
 upload_held() { # upload_held <key>
-  local pid next
+  local pid next released=no
   upload_item "$1" >> "$LOG" 2>&1 &
   pid=$!
   next=$(($(uptime_s) + 60))
   while kill -0 "$pid" 2> /dev/null; do
     if [ "$(uptime_s)" -ge "$next" ]; then
-      keep_awake_on -q "$(hold_command)"
+      if [ "$(uptime_s)" -lt "$AWAKE_UNTIL" ]; then
+        keep_awake_on -q "$(hold_command)"
+      elif [ "$released" = no ]; then
+        keep_awake_off
+        released=yes
+      fi
       next=$(($(uptime_s) + 60))
     fi
     sleep 5
